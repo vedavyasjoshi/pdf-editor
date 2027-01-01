@@ -1,0 +1,13 @@
+# Render Blueprint: free Python web service. PUBLIC URL, NO LOGIN (owner's choice).
+services:
+  - type: web
+    name: pdf-edit
+    runtime: python
+    plan: free
+    buildCommand: pip install -r requirements.txt
+    startCommand: python app.py
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.12.11
+      - key: HOST
+        value: 0.0.0.0   # required by Render; only this hosted copy listens publicly

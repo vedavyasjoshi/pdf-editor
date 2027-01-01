@@ -1,0 +1,272 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>PDF Find &amp; Replace</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  :root { --b:#2563eb; --bg:#f6f7f9; --card:#fff; --line:#e3e6ea; --muted:#6b7280; --ok:#15803d; --bad:#b91c1c; --warn:#b45309; }
+  * { box-sizing: border-box; }
+  body { margin:0; font:15px/1.45 -apple-system, system-ui, sans-serif; background:var(--bg); color:#111; }
+  header { padding:18px 28px; background:#111827; color:#fff; font-size:18px; font-weight:600; }
+  main { max-width:1100px; margin:24px auto; padding:0 20px; display:grid; gap:20px; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:20px; }
+  h2 { margin:0 0 12px; font-size:16px; }
+  h2 .n { display:inline-block; width:24px; height:24px; border-radius:50%; background:var(--b); color:#fff; text-align:center; font-size:13px; line-height:24px; margin-right:8px; }
+  .drop { border:2px dashed var(--line); border-radius:10px; padding:26px; text-align:center; color:var(--muted); cursor:pointer; }
+  .drop.over, .drop:hover { border-color:var(--b); color:var(--b); }
+  .drop strong { color:#111; }
+  button { font:inherit; border:1px solid var(--line); background:#fff; border-radius:7px; padding:7px 14px; cursor:pointer; }
+  button.primary { background:var(--b); border-color:var(--b); color:#fff; font-weight:600; padding:10px 22px; }
+  button.small { padding:4px 10px; font-size:13px; }
+  button:disabled { opacity:.5; cursor:not-allowed; }
+  button.x { border:none; color:var(--muted); font-size:18px; padding:2px 10px; background:none; }
+  button.x:hover { color:var(--bad); }
+  table { width:100%; border-collapse:collapse; }
+  th { text-align:left; font-size:13px; color:var(--muted); font-weight:500; padding:4px 6px; }
+  td { padding:4px 6px; vertical-align:middle; }
+  td.num { width:32px; color:var(--muted); text-align:right; }
+  input[type=text], textarea, select { width:100%; font:inherit; padding:8px 10px; border:1px solid var(--line); border-radius:7px; background:#fff; }
+  input[type=text]:focus, textarea:focus { outline:2px solid #bfdbfe; border-color:var(--b); }
+  .row { display:flex; gap:10px; align-items:center; flex-wrap:wrap; margin-top:12px; }
+  .muted { color:var(--muted); font-size:13px; }
+  pre { max-height:320px; overflow:auto; background:#f9fafb; border:1px solid var(--line); border-radius:7px; padding:12px; margin:0; font-size:13px; white-space:pre-wrap; }
+  details summary { cursor:pointer; color:var(--b); font-size:14px; }
+  .files td { border-top:1px solid var(--line); }
+  .res > tbody > tr > td { border-top:1px solid var(--line); padding:8px 6px; }
+  .ok { color:var(--ok); font-weight:600; } .bad { color:var(--bad); font-weight:600; } .warn { color:var(--warn); font-weight:600; }
+  .err { color:var(--bad); margin-top:10px; white-space:pre-wrap; }
+  .detail { font-size:13px; } .detail td { padding:2px 6px; border:none; }
+  iframe { width:100%; height:720px; border:1px solid var(--line); border-radius:7px; margin-top:14px; }
+  .hidden { display:none; }
+  tr.active td { background:#eff6ff; }
+</style>
+</head>
+<body>
+<header>PDF Find &amp; Replace</header>
+<main>
+
+  <section class="card">
+    <h2><span class="n">1</span>Choose PDFs</h2>
+    <div id="drop" class="drop">
+      <strong>Click to choose</strong> or drag PDFs here — you can pick several at once
+      <input id="file" type="file" accept="application/pdf,.pdf" multiple hidden>
+    </div>
+    <table class="files" id="fileTable" style="margin-top:12px"><tbody id="fileRows"></tbody></table>
+    <div id="textWrap" class="hidden" style="margin-top:14px">
+      <details>
+        <summary>Show text in a PDF (copy the exact text you want to replace)</summary>
+        <div class="row">
+          <select id="textFile" style="flex:1"></select>
+          <input id="textFilter" type="text" placeholder="Filter lines…" style="flex:1">
+        </div>
+        <pre id="text" style="margin-top:10px"></pre>
+      </details>
+    </div>
+  </section>
+
+  <section class="card">
+    <h2><span class="n">2</span>What to replace <span class="muted" style="font-weight:400">(applied to every file)</span></h2>
+    <table>
+      <thead><tr><th></th><th>Find (exact text)</th><th>Replace with</th><th></th></tr></thead>
+      <tbody id="rows"></tbody>
+    </table>
+    <div class="row">
+      <button id="addRow">+ Add row</button>
+      <details style="flex:1">
+        <summary>Paste many at once</summary>
+        <p class="muted">One per line: <code>old =&gt; new</code></p>
+        <textarea id="bulk" rows="4" placeholder="John Smith => Jane Doe&#10;9876543210 => 98XXXXXX10"></textarea>
+        <div class="row"><button id="bulkAdd">Add these rows</button></div>
+      </details>
+    </div>
+    <div class="row">
+      <label><input id="ic" type="checkbox"> Ignore upper/lower case</label>
+      <label><input id="ov" type="checkbox"> Never shrink text (may overlap neighbouring text)</label>
+    </div>
+  </section>
+
+  <section class="card">
+    <h2><span class="n">3</span>Apply &amp; download</h2>
+    <button id="apply" class="primary" disabled>Apply to all files</button>
+    <span id="status" class="muted" style="margin-left:10px"></span>
+    <div id="err" class="err"></div>
+    <div id="result" class="hidden">
+      <table class="res" style="margin-top:14px">
+        <thead><tr><th>File</th><th>Result</th><th></th></tr></thead>
+        <tbody id="resRows"></tbody>
+      </table>
+      <div class="row"><button id="zip" class="primary">Download all (.zip)</button></div>
+      <p class="muted" id="previewLabel" style="margin:14px 0 0"></p>
+      <iframe id="preview" title="Preview"></iframe>
+    </div>
+  </section>
+
+</main>
+<script>
+const $ = id => document.getElementById(id);
+// files: [{id, name, size, b64, pages, out: {b64, url, counts} | null, error}]
+let files = [], nextId = 1;
+
+// ---------- helpers ----------
+function toB64(buf) {
+  const bytes = new Uint8Array(buf); let s = "";
+  for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+  return btoa(s);
+}
+function fromB64(b64) { return Uint8Array.from(atob(b64), c => c.charCodeAt(0)); }
+function edName(n) { return n.replace(/\.pdf$/i, "") + "_edited.pdf"; }
+async function api(path, body, raw = false) {
+  const r = await fetch(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  if (r.ok && raw) return r.blob();
+  const j = await r.json().catch(() => ({ error: `HTTP ${r.status}` }));
+  if (!r.ok) throw new Error(j.error || `HTTP ${r.status}`);
+  return j;
+}
+function el(tag, props = {}, ...kids) { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; }
+
+// ---------- files ----------
+const drop = $("drop"), fileIn = $("file");
+drop.onclick = () => fileIn.click();
+drop.ondragover = e => { e.preventDefault(); drop.classList.add("over"); };
+drop.ondragleave = () => drop.classList.remove("over");
+drop.ondrop = e => { e.preventDefault(); drop.classList.remove("over"); addFiles(e.dataTransfer.files); };
+fileIn.onchange = () => { addFiles(fileIn.files); fileIn.value = ""; };
+
+async function addFiles(list) {
+  $("err").textContent = "";
+  const pdfs = [...list].filter(f => /\.pdf$/i.test(f.name) || f.type === "application/pdf");
+  if (pdfs.length < list.length) $("err").textContent = "Skipped non-PDF files.";
+  for (const f of pdfs) {
+    const entry = { id: nextId++, name: f.name, size: f.size, b64: null, pages: null, out: null, error: null };
+    files.push(entry); renderFiles();
+    try {
+      entry.b64 = toB64(await f.arrayBuffer());
+      entry.pages = (await api("/api/text", { pdf: entry.b64 })).pages;
+    } catch (e) { entry.error = e.message; }
+    renderFiles();
+  }
+}
+
+function renderFiles() {
+  const tb = $("fileRows"); tb.innerHTML = "";
+  files.forEach(f => {
+    const status = f.error ? el("span", { className: "bad", textContent: "✗ " + f.error })
+      : f.pages ? el("span", { className: "muted", textContent: `${f.pages.length} page(s)` })
+      : el("span", { className: "muted", textContent: "loading…" });
+    const rm = el("button", { className: "x", title: "Remove", textContent: "×" });
+    rm.onclick = () => { if (f.out) URL.revokeObjectURL(f.out.url); files = files.filter(x => x !== f); renderFiles(); renderResults(); };
+    tb.append(el("tr", {}, el("td", {}, el("strong", { textContent: f.name })),
+      el("td", { className: "muted", textContent: `${(f.size / 1024).toFixed(0)} KB` }), el("td", {}, status), el("td", { style: "width:40px" }, rm)));
+  });
+  const ready = files.filter(f => f.pages);
+  const sel = $("textFile"), cur = sel.value;
+  sel.innerHTML = "";
+  ready.forEach(f => sel.append(el("option", { value: f.id, textContent: f.name })));
+  if (ready.some(f => String(f.id) === cur)) sel.value = cur;
+  $("textWrap").classList.toggle("hidden", !ready.length);
+  renderText(); updateApply();
+}
+
+function renderText() {
+  const f = files.find(x => String(x.id) === $("textFile").value);
+  if (!f) { $("text").textContent = ""; return; }
+  const q = $("textFilter").value.toLowerCase();
+  $("text").textContent = f.pages.map((t, i) => {
+    const lines = t.split("\n").filter(l => l.trim() && (!q || l.toLowerCase().includes(q)));
+    return lines.length ? `----- Page ${i + 1} -----\n` + lines.join("\n") : "";
+  }).filter(Boolean).join("\n\n") || "(no matching text)";
+}
+$("textFilter").oninput = renderText;
+$("textFile").onchange = renderText;
+
+// ---------- replacement rows ----------
+function addRow(oldV = "", newV = "") {
+  const tr = document.createElement("tr");
+  tr.innerHTML = `<td class="num"></td><td><input type="text" class="old"></td><td><input type="text" class="new"></td><td><button class="x" title="Remove">×</button></td>`;
+  tr.querySelector(".old").value = oldV; tr.querySelector(".new").value = newV;
+  tr.querySelector(".x").onclick = () => { tr.remove(); if (!$("rows").children.length) addRow(); renumber(); };
+  tr.querySelectorAll("input").forEach(i => i.oninput = updateApply);
+  $("rows").append(tr); renumber(); return tr;
+}
+function renumber() { [...$("rows").children].forEach((tr, i) => tr.querySelector(".num").textContent = i + 1); updateApply(); }
+function pairs() { return [...$("rows").children].map(tr => [tr.querySelector(".old").value, tr.querySelector(".new").value]).filter(p => p[0].trim()); }
+function updateApply() { $("apply").disabled = !(files.some(f => f.pages) && pairs().length); }
+
+$("addRow").onclick = () => addRow().querySelector(".old").focus();
+$("bulkAdd").onclick = () => {
+  const lines = $("bulk").value.split("\n").map(l => l.trim()).filter(l => l && !l.startsWith("#"));
+  const bad = lines.filter(l => !l.includes("=>"));
+  if (bad.length) { $("err").textContent = "These lines are missing '=>':\n" + bad.join("\n"); return; }
+  [...$("rows").children].forEach(tr => { if (!tr.querySelector(".old").value && !tr.querySelector(".new").value) tr.remove(); });
+  lines.forEach(l => { const i = l.indexOf("=>"); addRow(l.slice(0, i).trim(), l.slice(i + 2).trim()); });
+  $("bulk").value = ""; $("err").textContent = "";
+};
+addRow();
+
+// ---------- apply ----------
+$("apply").onclick = async () => {
+  $("err").textContent = ""; $("apply").disabled = true;
+  const ps = pairs(), todo = files.filter(f => f.pages);
+  for (const [i, f] of todo.entries()) {
+    $("status").textContent = `Processing ${i + 1} of ${todo.length}: ${f.name}…`;
+    if (f.out) URL.revokeObjectURL(f.out.url);
+    f.out = null;
+    try {
+      const r = await api("/api/replace", { pdf: f.b64, pairs: ps, ignore_case: $("ic").checked, allow_overflow: $("ov").checked });
+      f.out = { b64: r.pdf, counts: r.counts, url: URL.createObjectURL(new Blob([fromB64(r.pdf)], { type: "application/pdf" })) };
+      f.runError = null;
+    } catch (e) { f.runError = e.message; }
+  }
+  const total = todo.reduce((s, f) => s + (f.out ? f.out.counts.reduce((a, c) => a + c.count, 0) : 0), 0);
+  $("status").textContent = `Done — ${total} replacement(s) across ${todo.length} file(s). Check the previews, then download.`;
+  renderResults(); updateApply();
+  const first = todo.find(f => f.out); if (first) preview(first);
+};
+
+function renderResults() {
+  const tb = $("resRows"); tb.innerHTML = "";
+  const done = files.filter(f => f.out || f.runError);
+  $("result").classList.toggle("hidden", !done.length);
+  done.forEach(f => {
+    let summary, detail = "";
+    if (f.runError) summary = el("span", { className: "bad", textContent: "✗ " + f.runError });
+    else {
+      const found = f.out.counts.filter(c => c.count).length, n = f.out.counts.length;
+      summary = el("details", {},
+        el("summary", { className: found === n ? "ok" : found ? "warn" : "bad", textContent: `${found} of ${n} items found` }),
+        el("table", { className: "detail" }, el("tbody", {}, ...f.out.counts.map(c =>
+          el("tr", {}, el("td", { textContent: c.old }), el("td", { textContent: "→ " + (c.new || "(removed)") }),
+            el("td", { className: c.count ? "ok" : "bad", textContent: c.count ? `✓ ${c.count}×` : "✗ not found" }))))));
+    }
+    const actions = el("td", { style: "white-space:nowrap; text-align:right" });
+    if (f.out) {
+      const pv = el("button", { className: "small", textContent: "Preview" }); pv.onclick = () => preview(f);
+      const dl = el("a", { href: f.out.url, download: edName(f.name) }, el("button", { className: "small", textContent: "Download" }));
+      actions.append(pv, " ", dl);
+    }
+    tb.append(el("tr", { dataset: { id: f.id } }, el("td", {}, el("strong", { textContent: f.name })), el("td", {}, summary), actions));
+  });
+  $("zip").disabled = !files.some(f => f.out);
+}
+
+function preview(f) {
+  $("preview").src = f.out.url;
+  $("previewLabel").textContent = "Preview: " + edName(f.name);
+  [...$("resRows").children].forEach(tr => tr.classList.toggle("active", tr.dataset.id == f.id));
+}
+
+$("zip").onclick = async () => {
+  const ready = files.filter(f => f.out);
+  $("zip").disabled = true; $("err").textContent = "";
+  try {
+    const blob = await api("/api/zip", { files: ready.map(f => ({ name: edName(f.name), pdf: f.out.b64 })) }, true);
+    const url = URL.createObjectURL(blob);
+    el("a", { href: url, download: "edited_pdfs.zip" }).click();
+    setTimeout(() => URL.revokeObjectURL(url), 10000);
+  } catch (e) { $("err").textContent = e.message; }
+  $("zip").disabled = false;
+};
+</script>
+</body>
+</html>
